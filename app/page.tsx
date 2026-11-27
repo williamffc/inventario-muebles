@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -9,179 +10,318 @@ const supabase = createClient(
 
 interface Bien {
   id: number;
+  nro_item: number;
   placa: string;
+  predio: string;
+  edificio: string;
+  piso: string;
   ambiente: string;
   descripcion: string;
-  observaciones: string;
-  estado: string;
+  codigo_ant: string | null;
+  placa_ant: string | null;
+  obs_notas: string | null;
 }
 
-export default function InventarioMovil() {
+export default function VisorInventarioPDF() {
   const [bienes, setBienes] = useState<Bien[]>([]);
+  const [cargando, setCargando] = useState(true);
   const [busqueda, setBusqueda] = useState("");
-  const [editando, setEditando] = useState<Bien | null>(null);
-  const [form, setForm] = useState({
-    placa: "",
-    ambiente: "SALA DE PRENSA",
-    descripcion: "",
-    observaciones: "",
-    estado: "En uso",
-  });
-
-  const cargarBienes = async () => {
-    const { data } = await supabase
-      .from("bienes_inventario")
-      .select("*")
-      .order("id", { ascending: false });
-    if (data) setBienes(data);
-  };
+  const [indiceActivo, setIndiceActivo] = useState(0);
+  const refsCoincidencias = useRef<(HTMLSpanElement | null)[]>([]);
 
   useEffect(() => {
+    async function cargarBienes() {
+      const { data, error } = await supabase
+        .from("bienes_inventario")
+        .select("*")
+        .order("nro_item", { ascending: true });
+
+      if (!error && data) {
+        setBienes(data);
+      }
+      setCargando(false);
+    }
     cargarBienes();
   }, []);
 
-  const guardarBien = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.placa || !form.descripcion) return;
+  // Contar cuántas veces aparece la palabra buscada en todo el documento
+  const { totalCoincidencias, mapaOffsets } = useMemo(() => {
+    const termino = busqueda.trim();
+    if (!termino) return { totalCoincidencias: 0, mapaOffsets: {} as Record<string, number> };
 
-    if (editando) {
-      await supabase.from("bienes_inventario").update(form).eq("id", editando.id);
-      setEditando(null);
-    } else {
-      await supabase.from("bienes_inventario").insert([form]);
-    }
-    setForm({ placa: "", ambiente: "SALA DE PRENSA", descripcion: "", observaciones: "", estado: "En uso" });
-    cargarBienes();
-  };
+    const escapado = termino.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(escapado, "gi");
 
-  const iniciarEdicion = (b: Bien) => {
-    setEditando(b);
-    setForm({
-      placa: b.placa,
-      ambiente: b.ambiente || "",
-      descripcion: b.descripcion,
-      observaciones: b.observaciones || "",
-      estado: b.estado || "En uso",
+    let contador = 0;
+    const offsets: Record<string, number> = {};
+
+    bienes.forEach((b) => {
+      const campos: [string, string][] = [
+        ["nro", String(b.nro_item ?? "")],
+        ["placa", b.placa ?? ""],
+        ["ambiente", b.ambiente ?? ""],
+        ["desc", b.descripcion ?? ""],
+        ["cod", `${b.codigo_ant ?? ""} ${b.placa_ant ?? ""}`],
+        ["obs", b.obs_notas ?? ""],
+      ];
+
+      campos.forEach(([clave, texto]) => {
+        offsets[`${b.id}-${clave}`] = contador;
+        const matches = texto.match(regex);
+        if (matches) contador += matches.length;
+      });
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    return { totalCoincidencias: contador, mapaOffsets: offsets };
+  }, [bienes, busqueda]);
+
+  // Reiniciar al primer resultado cuando cambia el texto
+  useEffect(() => {
+    refsCoincidencias.current = [];
+    setIndiceActivo(0);
+  }, [busqueda]);
+
+  // Hacer scroll suave hacia la coincidencia activa
+  useEffect(() => {
+    if (totalCoincidencias > 0 && refsCoincidencias.current[indiceActivo]) {
+      refsCoincidencias.current[indiceActivo]?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }
+  }, [indiceActivo, totalCoincidencias]);
+
+  const irAnterior = () => {
+    if (totalCoincidencias === 0) return;
+    setIndiceActivo((prev) => (prev - 1 + totalCoincidencias) % totalCoincidencias);
   };
 
-  const eliminarBien = async (id: number) => {
-    if (!confirm("¿Eliminar este bien del inventario?")) return;
-    await supabase.from("bienes_inventario").delete().eq("id", id);
-    cargarBienes();
+  const irSiguiente = () => {
+    if (totalCoincidencias === 0) return;
+    setIndiceActivo((prev) => (prev + 1) % totalCoincidencias);
   };
 
-  const filtrados = bienes.filter(
-    (b) =>
-      b.placa.toLowerCase().includes(busqueda.toLowerCase()) ||
-      b.descripcion.toLowerCase().includes(busqueda.toLowerCase()) ||
-      (b.observaciones && b.observaciones.toLowerCase().includes(busqueda.toLowerCase()))
-  );
+  // Resaltar cada palabra encontrada como marcador de PDF
+  const resaltarTexto = (texto: string | null, claveUnica: string) => {
+    const contenido = texto || "";
+    const termino = busqueda.trim();
+    if (!termino || !contenido) return contenido;
+
+    const escapado = termino.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const partes = contenido.split(new RegExp(`(${escapado})`, "gi"));
+    let localMatchIdx = 0;
+    const baseOffset = mapaOffsets[claveUnica] ?? 0;
+
+    return partes.map((parte, i) => {
+      if (parte.toLowerCase() === termino.toLowerCase()) {
+        const globalIdx = baseOffset + localMatchIdx;
+        localMatchIdx++;
+        const esActual = globalIdx === indiceActivo;
+
+        return (
+          <span
+            key={i}
+            ref={(el) => {
+              refsCoincidencias.current[globalIdx] = el;
+            }}
+            className={
+              esActual
+                ? "bg-orange-500 text-white font-bold px-0.5 rounded shadow-sm ring-2 ring-orange-400"
+                : "bg-yellow-300 text-slate-950 font-semibold px-0.5 rounded"
+            }
+          >
+            {parte}
+          </span>
+        );
+      }
+      return parte;
+    });
+  };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-4 max-w-xl mx-auto">
-      <header className="mb-6 border-b border-slate-800 pb-4">
-        <span className="text-xs uppercase tracking-wider text-sky-400 font-semibold">
-          UMSA • Dirección Administrativa
-        </span>
-        <h1 className="text-xl font-bold mt-1">Tenencia de Bienes (Muebles)</h1>
-        <p className="text-xs text-slate-400">Resp: Pablo Mayorga Miguel • {filtrados.length} ítems</p>
-      </header>
-
-      {/* Formulario Crear / Editar */}
-      <form onSubmit={guardarBien} className="bg-slate-900 p-4 rounded-xl border border-slate-800 mb-6 space-y-3">
-        <h2 className="text-sm font-semibold text-sky-300">
-          {editando ? `Editando Placa #${editando.placa}` : "+ Registrar Nuevo Bien"}
-        </h2>
-        <div className="grid grid-cols-2 gap-2">
-          <input
-            placeholder="Placa (ej. 1200498)"
-            value={form.placa}
-            onChange={(e) => setForm({ ...form, placa: e.target.value })}
-            className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-            required
-          />
-          <select
-            value={form.estado}
-            onChange={(e) => setForm({ ...form, estado: e.target.value })}
-            className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-          >
-            <option value="En uso">En uso</option>
-            <option value="Mantenimiento">Mantenimiento</option>
-            <option value="Para baja">Para baja</option>
-          </select>
-        </div>
-        <input
-          placeholder="Descripción del mueble"
-          value={form.descripcion}
-          onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
-          className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-          required
-        />
-        <input
-          placeholder="Observaciones / Asignado a..."
-          value={form.observaciones}
-          onChange={(e) => setForm({ ...form, observaciones: e.target.value })}
-          className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-        />
-        <div className="flex gap-2">
-          <button type="submit" className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-medium py-2 rounded-lg text-sm">
-            {editando ? "Guardar Cambios" : "Agregar al Inventario"}
-          </button>
-          {editando && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditando(null);
-                setForm({ placa: "", ambiente: "SALA DE PRENSA", descripcion: "", observaciones: "", estado: "En uso" });
-              }}
-              className="bg-slate-700 px-3 py-2 rounded-lg text-sm"
-            >
-              Cancelar
-            </button>
-          )}
-        </div>
-      </form>
-
-      {/* Buscador rápido */}
-      <input
-        type="search"
-        placeholder="Buscar por placa, mueble o responsable..."
-        value={busqueda}
-        onChange={(e) => setBusqueda(e.target.value)}
-        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm mb-4 focus:outline-none focus:border-sky-500"
-      />
-
-      {/* Lista de Tarjetas para Celular */}
-      <div className="space-y-3">
-        {filtrados.map((item) => (
-          <div key={item.id} className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
-            <div className="flex justify-between items-center">
-              <span className="bg-sky-950 text-sky-300 border border-sky-800 text-xs font-mono px-2.5 py-0.5 rounded-full">
-                PLACA: {item.placa}
+    <div className="min-h-screen bg-slate-800 text-slate-900 pb-12">
+      {/* Barra superior fija estilo lector PDF */}
+      <header className="sticky top-0 z-50 bg-slate-900/95 backdrop-blur border-b border-slate-700 px-3 py-2.5 shadow-lg">
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center gap-2.5">
+          <div className="flex items-center gap-2 text-white shrink-0 w-full sm:w-auto justify-between sm:justify-start">
+            <div className="flex items-center gap-2">
+              <span className="bg-red-600 text-white text-[11px] font-bold px-2 py-0.5 rounded">
+                PDF
               </span>
-              <span className="text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300">
-                {item.estado}
+              <span className="text-sm font-semibold tracking-tight">
+                Tenencia de Bienes ({bienes.length})
               </span>
             </div>
-            <p className="text-sm text-slate-200 leading-snug">{item.descripcion}</p>
-            {item.observaciones && (
-              <p className="text-xs text-amber-300/90 bg-amber-950/30 px-2.5 py-1 rounded">
-                Obs: {item.observaciones}
-              </p>
-            )}
-            <div className="flex justify-end gap-3 pt-2 border-t border-slate-800/80 text-xs">
-              <button onClick={() => iniciarEdicion(item)} className="text-sky-400 hover:underline">
-                Editar
+            <button
+              onClick={() => window.print()}
+              className="sm:hidden text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 px-2.5 py-1 rounded"
+            >
+              Imprimir
+            </button>
+          </div>
+
+          {/* Buscador con contador y flechas arriba/abajo */}
+          <div className="flex items-center w-full bg-slate-800 border border-slate-600 focus-within:border-sky-400 rounded-lg px-2.5 py-1.5 gap-2">
+            <svg
+              className="w-4 h-4 text-slate-400 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"
+              />
+            </svg>
+
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.shiftKey ? irAnterior() : irSiguiente();
+                }
+              }}
+              placeholder="Buscar en el documento (ej. MUEBLE, 1250622, SONY, SILLA...)"
+              className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none"
+            />
+
+            {busqueda && (
+              <button
+                onClick={() => setBusqueda("")}
+                title="Limpiar búsqueda"
+                className="text-slate-400 hover:text-white text-xs px-1"
+              >
+                ✕
               </button>
-              <button onClick={() => eliminarBien(item.id)} className="text-rose-400 hover:underline">
-                Eliminar
+            )}
+
+            <div className="h-4 w-[1px] bg-slate-600 shrink-0" />
+
+            {/* Contador de palabras encontradas */}
+            <span className="text-xs font-mono text-slate-300 whitespace-nowrap px-1">
+              {busqueda.trim()
+                ? totalCoincidencias > 0
+                  ? `${indiceActivo + 1} de ${totalCoincidencias}`
+                  : "0 resultados"
+                : `${bienes.length} ítems`}
+            </span>
+
+            {/* Flechas de navegación */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={irAnterior}
+                disabled={totalCoincidencias === 0}
+                title="Coincidencia anterior"
+                className="p-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white transition"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 15l7-7 7 7" />
+                </svg>
+              </button>
+              <button
+                onClick={irSiguiente}
+                disabled={totalCoincidencias === 0}
+                title="Siguiente coincidencia"
+                className="p-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-30 text-white transition"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                </svg>
               </button>
             </div>
           </div>
-        ))}
-      </div>
-    </main>
+
+          <button
+            onClick={() => window.print()}
+            className="hidden sm:inline-flex items-center gap-1.5 text-xs bg-sky-600 hover:bg-sky-500 text-white font-medium px-3 py-2 rounded-lg shrink-0 transition cursor-pointer"
+          >
+            Imprimir / PDF
+          </button>
+        </div>
+      </header>
+
+      {/* Hoja blanca estilo documento oficial A4/Carta */}
+      <main className="max-w-5xl mx-auto mt-4 sm:mt-6 px-2 sm:px-4">
+        <div className="bg-white shadow-2xl rounded-sm p-4 sm:p-8 border border-slate-300">
+          {/* Encabezado oficial UMSA */}
+          <div className="border-b-2 border-slate-900 pb-3 mb-4 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-2">
+            <div>
+              <p className="text-xs font-bold tracking-wider text-slate-600 uppercase">
+                Universidad Mayor de San Andrés • Dirección Administrativa
+              </p>
+              <h1 className="text-lg sm:text-xl font-extrabold text-slate-950 uppercase mt-0.5">
+                Listado de Tenencia de Bienes
+              </h1>
+              <p className="text-xs sm:text-sm font-semibold text-slate-800 mt-1">
+                RESPONSABLE: <span className="font-normal">PABLO MAYORGA MIGUEL</span>{" "}
+                <span className="text-slate-400 mx-1">|</span> CI:{" "}
+                <span className="font-normal">2661769</span>
+              </p>
+            </div>
+            <div className="text-xs text-slate-600 sm:text-right">
+              <p>Predio: EDIFICIO ADMINISTRATIVO (HOY)</p>
+              <p>Piso: PISO 1 • Total registros: {bienes.length}</p>
+            </div>
+          </div>
+
+          {cargando ? (
+            <div className="py-16 text-center text-slate-500 text-sm">
+              Cargando documento de inventario...
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse border border-slate-400 text-[11px] sm:text-xs leading-snug">
+                <thead>
+                  <tr className="bg-slate-200 text-slate-900 font-bold uppercase text-left">
+                    <th className="border border-slate-400 px-2 py-2 w-10 text-center">N°</th>
+                    <th className="border border-slate-400 px-2 py-2 w-20">Placa</th>
+                    <th className="border border-slate-400 px-2 py-2 w-32">Ambiente</th>
+                    <th className="border border-slate-400 px-2 py-2">Descripción del Bien</th>
+                    <th className="border border-slate-400 px-2 py-2 w-36 hidden md:table-cell">
+                      Cód / Placa Ant.
+                    </th>
+                    <th className="border border-slate-400 px-2 py-2 w-36">Obs. / Notas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bienes.map((item) => (
+                    <tr
+                      key={item.id}
+                      className="hover:bg-sky-50/70 transition-colors odd:bg-white even:bg-slate-50/60"
+                    >
+                      <td className="border border-slate-300 px-2 py-1.5 text-center font-semibold text-slate-700">
+                        {resaltarTexto(String(item.nro_item), `${item.id}-nro`)}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {resaltarTexto(item.placa, `${item.id}-placa`)}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-slate-700">
+                        {resaltarTexto(item.ambiente, `${item.id}-ambiente`)}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-slate-900">
+                        {resaltarTexto(item.descripcion, `${item.id}-desc`)}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 font-mono text-[10px] text-slate-600 hidden md:table-cell">
+                        {resaltarTexto(
+                          [item.codigo_ant, item.placa_ant].filter(Boolean).join(" / "),
+                          `${item.id}-cod`
+                        )}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-slate-700 italic">
+                        {resaltarTexto(item.obs_notas, `${item.id}-obs`)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
   );
 }
