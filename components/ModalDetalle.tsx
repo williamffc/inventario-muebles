@@ -183,20 +183,30 @@ export default function ModalDetalle({
             )}
 
             {modoEdicion && (
-              <label className="mt-2 flex items-center justify-center gap-2 w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-xs font-semibold cursor-pointer transition">
-                <span>
-                  {previewFoto
-                    ? "Cambiar / Tomar nueva foto"
-                    : "Tomar o subir foto del bien"}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={manejarSeleccionFoto}
-                  className="hidden"
-                />
-              </label>
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                {/* Botón 1: Fuerza cámara en celular */}
+                <label className="flex items-center justify-center gap-1.5 py-2.5 px-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-xs font-semibold cursor-pointer transition">
+                  <span>📷 Tomar foto</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={manejarSeleccionFoto}
+                    className="hidden"
+                  />
+                </label>
+
+                {/* Botón 2: Abre galería en celular o archivos en PC */}
+                <label className="flex items-center justify-center gap-1.5 py-2.5 px-3 bg-gray-100 hover:bg-gray-200 text-gray-800 border border-gray-300 rounded-lg text-xs font-semibold cursor-pointer transition">
+                  <span>🖼️ Galería / Archivo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={manejarSeleccionFoto}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             )}
           </div>
 
