@@ -16,9 +16,20 @@ export default function ModalDetalle({
   onActualizado,
 }: ModalDetalleProps) {
   const [modoEdicion, setModoEdicion] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+
+  // Estados editables para TODOS los campos
+  const [editNroItem, setEditNroItem] = useState(String(bien.nro_item ?? ""));
+  const [editPlaca, setEditPlaca] = useState(bien.placa || "");
+  const [editPredio, setEditPredio] = useState(bien.predio || "");
+  const [editEdificio, setEditEdificio] = useState(bien.edificio || "");
+  const [editPiso, setEditPiso] = useState(bien.piso || "");
   const [editAmbiente, setEditAmbiente] = useState(bien.ambiente || "");
   const [editDescripcion, setEditDescripcion] = useState(bien.descripcion || "");
+  const [editCodigoAnt, setEditCodigoAnt] = useState(bien.codigo_ant || "");
+  const [editPlacaAnt, setEditPlacaAnt] = useState(bien.placa_ant || "");
   const [editObs, setEditObs] = useState(bien.obs_notas || "");
+
   const [archivoFoto, setArchivoFoto] = useState<File | null>(null);
   const [previewFoto, setPreviewFoto] = useState<string | null>(
     bien.foto_url || null
@@ -34,21 +45,29 @@ export default function ModalDetalle({
 
   const cancelarEdicion = () => {
     setModoEdicion(false);
+    setConfirmando(false);
+    setEditNroItem(String(bien.nro_item ?? ""));
+    setEditPlaca(bien.placa || "");
+    setEditPredio(bien.predio || "");
+    setEditEdificio(bien.edificio || "");
+    setEditPiso(bien.piso || "");
     setEditAmbiente(bien.ambiente || "");
     setEditDescripcion(bien.descripcion || "");
+    setEditCodigoAnt(bien.codigo_ant || "");
+    setEditPlacaAnt(bien.placa_ant || "");
     setEditObs(bien.obs_notas || "");
     setArchivoFoto(null);
     setPreviewFoto(bien.foto_url || null);
   };
 
-  const guardarCambios = async () => {
+  const confirmarYGuardar = async () => {
     setGuardando(true);
     try {
       let urlFinal = bien.foto_url;
 
       if (archivoFoto) {
         const ext = archivoFoto.name.split(".").pop() || "jpg";
-        const nombreArchivo = `item-${bien.nro_item}-${Date.now()}.${ext}`;
+        const nombreArchivo = `item-${editNroItem || bien.nro_item}-${Date.now()}.${ext}`;
 
         const { error: uploadError } = await supabase.storage
           .from("fotos-bienes")
@@ -63,25 +82,35 @@ export default function ModalDetalle({
         urlFinal = publicUrlData.publicUrl;
       }
 
+      const nroNumerico = parseInt(editNroItem, 10) || bien.nro_item;
+
+      const datosActualizados = {
+        nro_item: nroNumerico,
+        placa: editPlaca.trim(),
+        predio: editPredio.trim(),
+        edificio: editEdificio.trim(),
+        piso: editPiso.trim(),
+        ambiente: editAmbiente.trim(),
+        descripcion: editDescripcion.trim(),
+        codigo_ant: editCodigoAnt.trim() || null,
+        placa_ant: editPlacaAnt.trim() || null,
+        obs_notas: editObs.trim() || null,
+        foto_url: urlFinal,
+      };
+
       const { error: updateError } = await supabase
         .from("bienes_inventario")
-        .update({
-          ambiente: editAmbiente,
-          descripcion: editDescripcion,
-          obs_notas: editObs || null,
-          foto_url: urlFinal,
-        })
+        .update(datosActualizados)
         .eq("id", bien.id);
 
       if (updateError) throw updateError;
 
       onActualizado({
         ...bien,
-        ambiente: editAmbiente,
-        descripcion: editDescripcion,
-        obs_notas: editObs || null,
-        foto_url: urlFinal,
+        ...datosActualizados,
       });
+
+      setConfirmando(false);
       setModoEdicion(false);
       setArchivoFoto(null);
     } catch (err) {
@@ -105,7 +134,7 @@ export default function ModalDetalle({
         <div className="px-5 py-4 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-blue-800 uppercase">
-              Ítem N° {bien.nro_item}
+              {modoEdicion ? "Editando Registro" : `Ítem N° ${bien.nro_item}`}
             </span>
             <h2 className="text-lg font-bold text-gray-900 font-mono">
               Placa: {bien.placa}
@@ -114,6 +143,7 @@ export default function ModalDetalle({
           <div className="flex items-center gap-2">
             {!modoEdicion && (
               <button
+                type="button"
                 onClick={() => setModoEdicion(true)}
                 className="px-3 py-1.5 text-xs font-semibold bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg border border-amber-300 transition cursor-pointer"
               >
@@ -121,6 +151,7 @@ export default function ModalDetalle({
               </button>
             )}
             <button
+              type="button"
               onClick={onCerrar}
               className="w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-500 hover:text-gray-900 flex items-center justify-center cursor-pointer"
             >
@@ -130,7 +161,8 @@ export default function ModalDetalle({
         </div>
 
         {/* Cuerpo */}
-        <div className="p-5 space-y-4 text-sm max-h-[75vh] overflow-y-auto">
+        <div className="p-5 space-y-4 text-sm max-h-[72vh] overflow-y-auto">
+          {/* Fotografía */}
           <div>
             <p className="text-xs font-semibold text-gray-400 uppercase mb-1.5">
               Fotografía del Bien
@@ -141,17 +173,17 @@ export default function ModalDetalle({
                 <img
                   src={previewFoto}
                   alt={`Bien placa ${bien.placa}`}
-                  className="w-full max-h-64 object-contain bg-gray-100"
+                  className="w-full max-h-60 object-contain bg-gray-100"
                 />
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-6 text-center text-xs text-gray-400">
+              <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 text-center text-xs text-gray-400">
                 Este bien aún no tiene fotografía registrada.
               </div>
             )}
 
             {modoEdicion && (
-              <label className="mt-2.5 flex items-center justify-center gap-2 w-full py-2.5 px-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-xs font-semibold cursor-pointer transition">
+              <label className="mt-2 flex items-center justify-center gap-2 w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-xs font-semibold cursor-pointer transition">
                 <span>
                   {previewFoto
                     ? "Cambiar / Tomar nueva foto"
@@ -168,13 +200,42 @@ export default function ModalDetalle({
             )}
           </div>
 
+          {/* N° Ítem y Placa (editables en modo edición) */}
+          {modoEdicion && (
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+                <label className="text-gray-500 font-semibold uppercase block">
+                  N° de Ítem
+                </label>
+                <input
+                  type="number"
+                  value={editNroItem}
+                  onChange={(e) => setEditNroItem(e.target.value)}
+                  className="w-full mt-1 p-1.5 text-xs bg-white border border-gray-300 rounded font-semibold"
+                />
+              </div>
+              <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+                <label className="text-gray-500 font-semibold uppercase block">
+                  Placa Actual
+                </label>
+                <input
+                  type="text"
+                  value={editPlaca}
+                  onChange={(e) => setEditPlaca(e.target.value)}
+                  className="w-full mt-1 p-1.5 text-xs bg-white border border-gray-300 rounded font-mono font-bold"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Descripción */}
           <div>
             <p className="text-xs font-semibold text-gray-400 uppercase">
               Descripción Completa
             </p>
             {modoEdicion ? (
               <textarea
-                rows={3}
+                rows={4}
                 value={editDescripcion}
                 onChange={(e) => setEditDescripcion(e.target.value)}
                 className="w-full mt-1 p-2.5 text-xs text-gray-900 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -186,7 +247,24 @@ export default function ModalDetalle({
             )}
           </div>
 
+          {/* Ubicación completa (Predio, Edificio, Piso, Ambiente) */}
           <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+              <p className="text-gray-400 font-semibold uppercase">Predio</p>
+              {modoEdicion ? (
+                <input
+                  type="text"
+                  value={editPredio}
+                  onChange={(e) => setEditPredio(e.target.value)}
+                  className="w-full mt-1 p-1.5 text-xs bg-white border border-gray-300 rounded"
+                />
+              ) : (
+                <p className="text-gray-800 font-medium mt-0.5">
+                  {bien.predio || "—"}
+                </p>
+              )}
+            </div>
+
             <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
               <p className="text-gray-400 font-semibold uppercase">Ambiente</p>
               {modoEdicion ? (
@@ -198,34 +276,81 @@ export default function ModalDetalle({
                 />
               ) : (
                 <p className="text-gray-800 font-medium mt-0.5">
-                  {bien.ambiente}
+                  {bien.ambiente || "—"}
                 </p>
               )}
             </div>
+
             <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-              <p className="text-gray-400 font-semibold uppercase">Ubicación</p>
-              <p className="text-gray-800 font-medium mt-0.5">
-                {bien.edificio} • {bien.piso}
-              </p>
+              <p className="text-gray-400 font-semibold uppercase">Edificio</p>
+              {modoEdicion ? (
+                <input
+                  type="text"
+                  value={editEdificio}
+                  onChange={(e) => setEditEdificio(e.target.value)}
+                  className="w-full mt-1 p-1.5 text-xs bg-white border border-gray-300 rounded"
+                />
+              ) : (
+                <p className="text-gray-800 font-medium mt-0.5">
+                  {bien.edificio || "—"}
+                </p>
+              )}
             </div>
+
+            <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
+              <p className="text-gray-400 font-semibold uppercase">Piso</p>
+              {modoEdicion ? (
+                <input
+                  type="text"
+                  value={editPiso}
+                  onChange={(e) => setEditPiso(e.target.value)}
+                  className="w-full mt-1 p-1.5 text-xs bg-white border border-gray-300 rounded"
+                />
+              ) : (
+                <p className="text-gray-800 font-medium mt-0.5">
+                  {bien.piso || "—"}
+                </p>
+              )}
+            </div>
+
             <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
               <p className="text-gray-400 font-semibold uppercase">
                 Placa Anterior
               </p>
-              <p className="text-gray-800 font-mono mt-0.5">
-                {bien.placa_ant || "—"}
-              </p>
+              {modoEdicion ? (
+                <input
+                  type="text"
+                  value={editPlacaAnt}
+                  onChange={(e) => setEditPlacaAnt(e.target.value)}
+                  className="w-full mt-1 p-1.5 text-xs bg-white border border-gray-300 rounded font-mono"
+                />
+              ) : (
+                <p className="text-gray-800 font-mono mt-0.5">
+                  {bien.placa_ant || "—"}
+                </p>
+              )}
             </div>
+
             <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
               <p className="text-gray-400 font-semibold uppercase">
                 Código Antiguo
               </p>
-              <p className="text-gray-800 font-mono mt-0.5 break-all">
-                {bien.codigo_ant || "—"}
-              </p>
+              {modoEdicion ? (
+                <input
+                  type="text"
+                  value={editCodigoAnt}
+                  onChange={(e) => setEditCodigoAnt(e.target.value)}
+                  className="w-full mt-1 p-1.5 text-xs bg-white border border-gray-300 rounded font-mono"
+                />
+              ) : (
+                <p className="text-gray-800 font-mono mt-0.5 break-all">
+                  {bien.codigo_ant || "—"}
+                </p>
+              )}
             </div>
           </div>
 
+          {/* Observaciones */}
           <div className="bg-amber-50/70 p-3 rounded-lg border border-amber-200 text-xs">
             <p className="text-amber-800 font-semibold uppercase">
               Observaciones / Asignado a
@@ -244,29 +369,61 @@ export default function ModalDetalle({
               </p>
             )}
           </div>
+
+          {/* Cuadro de confirmación antes de guardar */}
+          {confirmando && (
+            <div className="p-3.5 rounded-xl bg-amber-100 border-2 border-amber-400 text-xs text-amber-950 space-y-2.5">
+              <p className="font-bold text-sm">
+                ¿Estás seguro de editar este bien?
+              </p>
+              <p>
+                Se actualizarán los datos del <strong>Ítem N° {editNroItem}</strong> (Placa{" "}
+                <span className="font-mono font-bold">{editPlaca}</span>) directamente en la base de datos.
+              </p>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={() => setConfirmando(false)}
+                  className="px-3 py-1.5 bg-white border border-amber-400 hover:bg-amber-50 text-amber-950 font-semibold rounded-lg cursor-pointer"
+                >
+                  Volver a revisar
+                </button>
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={confirmarYGuardar}
+                  className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-lg cursor-pointer shadow-xs"
+                >
+                  {guardando ? "Guardando..." : "Sí, aceptar y guardar"}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Botones inferiores */}
+        {/* Pie del modal */}
         <div className="px-5 py-3 bg-gray-50 border-t border-gray-200 flex justify-end gap-2">
           {modoEdicion ? (
-            <>
-              <button
-                type="button"
-                disabled={guardando}
-                onClick={cancelarEdicion}
-                className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-semibold rounded-lg cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={guardando}
-                onClick={guardarCambios}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer"
-              >
-                {guardando ? "Guardando..." : "Guardar cambios"}
-              </button>
-            </>
+            !confirmando && (
+              <>
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={cancelarEdicion}
+                  className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmando(true)}
+                  className="px-4 py-2 bg-blue-800 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  Guardar cambios
+                </button>
+              </>
+            )
           ) : (
             <button
               type="button"
