@@ -1,26 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
-
-interface Bien {
-  id: number;
-  nro_item: number;
-  placa: string;
-  predio: string;
-  edificio: string;
-  piso: string;
-  ambiente: string;
-  descripcion: string;
-  codigo_ant: string | null;
-  placa_ant: string | null;
-  obs_notas: string | null;
-}
+import { supabase } from "../lib/supabase";
+import { Bien } from "../types/inventario";
+import ModalDetalle from "../components/ModalDetalle";
 
 export default function ConsultaInventarioUMSA() {
   const [bienes, setBienes] = useState<Bien[]>([]);
@@ -80,6 +63,8 @@ export default function ConsultaInventarioUMSA() {
           desc.includes("AUDIOBOX") ||
           desc.includes("DVD");
         if (!esAV) return false;
+      } else if (categoria === "CONFOTO") {
+        if (!b.foto_url) return false;
       }
 
       const q = busqueda.trim().toLowerCase();
@@ -97,9 +82,13 @@ export default function ConsultaInventarioUMSA() {
     });
   }, [bienes, busqueda, categoria]);
 
+  const totalConFoto = useMemo(
+    () => bienes.filter((b) => Boolean(b.foto_url)).length,
+    [bienes]
+  );
+
   return (
     <div className="min-h-screen bg-gray-100 text-gray-800 font-sans pb-12">
-      {/* Encabezado blanco institucional */}
       <header className="bg-white border-b border-gray-200 shadow-xs sticky top-0 z-30">
         <div className="max-w-5xl mx-auto px-4 py-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
@@ -128,7 +117,6 @@ export default function ConsultaInventarioUMSA() {
             </div>
           </div>
 
-          {/* Buscador limpio */}
           <div className="mt-3 relative">
             <input
               type="text"
@@ -160,13 +148,13 @@ export default function ConsultaInventarioUMSA() {
             )}
           </div>
 
-          {/* Pestañas rápidas por tipo de bien */}
           <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1">
             {[
               { id: "TODOS", label: "Todos" },
               { id: "MUEBLES", label: "Muebles y Sillas" },
               { id: "COMPUTACION", label: "Computación" },
               { id: "AUDIOVISUAL", label: "Cámaras y Audio/Video" },
+              { id: "CONFOTO", label: `Con Foto (${totalConFoto})` },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -184,7 +172,6 @@ export default function ConsultaInventarioUMSA() {
         </div>
       </header>
 
-      {/* Tabla blanca tipo documento */}
       <main className="max-w-5xl mx-auto px-3 sm:px-4 mt-5">
         <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
           {cargando ? (
@@ -193,7 +180,7 @@ export default function ConsultaInventarioUMSA() {
             </div>
           ) : bienesFiltrados.length === 0 ? (
             <div className="p-12 text-center text-sm text-gray-500">
-              No se encontraron bienes con "{busqueda}".
+              No se encontraron bienes con esos filtros.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -204,7 +191,7 @@ export default function ConsultaInventarioUMSA() {
                     <th className="py-3 px-3 w-24">Placa</th>
                     <th className="py-3 px-3">Descripción del Bien</th>
                     <th className="py-3 px-3 w-40 hidden sm:table-cell">Ambiente / Notas</th>
-                    <th className="py-3 px-3 w-20 text-center">Detalle</th>
+                    <th className="py-3 px-3 w-24 text-center">Detalle / Foto</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200 text-xs sm:text-sm">
@@ -235,36 +222,34 @@ export default function ConsultaInventarioUMSA() {
                         )}
                       </td>
                       <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setBienSeleccionado(item);
-                          }}
-                          title="Ver ficha completa"
-                          className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-gray-100 hover:bg-blue-100 text-gray-600 hover:text-blue-800 transition cursor-pointer"
-                        >
-                          {/* Ícono de Ojo */}
-                          <svg
-                            className="w-4 h-4"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
+                        <div className="inline-flex items-center justify-center gap-1.5">
+                          {item.foto_url && (
+                            <span
+                              title="Tiene fotografía adjunta"
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200"
+                            >
+                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                              </svg>
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setBienSeleccionado(item);
+                            }}
+                            title="Ver foto y ficha completa"
+                            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-gray-100 hover:bg-blue-100 text-gray-600 hover:text-blue-800 transition cursor-pointer"
                           >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                            />
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                            />
-                          </svg>
-                        </button>
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                            </svg>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -275,90 +260,17 @@ export default function ConsultaInventarioUMSA() {
         </div>
       </main>
 
-      {/* Modal blanco con la ficha detallada al tocar el Ojo */}
       {bienSeleccionado && (
-        <div
-          onClick={() => setBienSeleccionado(null)}
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-gray-200 overflow-hidden"
-          >
-            <div className="px-5 py-4 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-semibold text-blue-800 uppercase">
-                  Ítem N° {bienSeleccionado.nro_item}
-                </span>
-                <h2 className="text-lg font-bold text-gray-900 font-mono">
-                  Placa: {bienSeleccionado.placa}
-                </h2>
-              </div>
-              <button
-                onClick={() => setBienSeleccionado(null)}
-                className="w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-500 hover:text-gray-900 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 text-sm max-h-[75vh] overflow-y-auto">
-              <div>
-                <p className="text-xs font-semibold text-gray-400 uppercase">
-                  Descripción Completa
-                </p>
-                <p className="text-gray-800 mt-1 leading-relaxed bg-gray-50 p-3 rounded-lg border border-gray-200">
-                  {bienSeleccionado.descripcion}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                  <p className="text-gray-400 font-semibold uppercase">Ambiente</p>
-                  <p className="text-gray-800 font-medium mt-0.5">
-                    {bienSeleccionado.ambiente}
-                  </p>
-                </div>
-                <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                  <p className="text-gray-400 font-semibold uppercase">Ubicación</p>
-                  <p className="text-gray-800 font-medium mt-0.5">
-                    {bienSeleccionado.edificio} • {bienSeleccionado.piso}
-                  </p>
-                </div>
-                <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                  <p className="text-gray-400 font-semibold uppercase">Placa Anterior</p>
-                  <p className="text-gray-800 font-mono mt-0.5">
-                    {bienSeleccionado.placa_ant || "—"}
-                  </p>
-                </div>
-                <div className="bg-gray-50 p-2.5 rounded-lg border border-gray-200">
-                  <p className="text-gray-400 font-semibold uppercase">Código Antiguo</p>
-                  <p className="text-gray-800 font-mono mt-0.5 break-all">
-                    {bienSeleccionado.codigo_ant || "—"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-amber-50/70 p-3 rounded-lg border border-amber-200 text-xs">
-                <p className="text-amber-800 font-semibold uppercase">
-                  Observaciones / Asignado a
-                </p>
-                <p className="text-gray-800 mt-0.5">
-                  {bienSeleccionado.obs_notas || "Sin observaciones registradas"}
-                </p>
-              </div>
-            </div>
-
-            <div className="px-5 py-3 bg-gray-50 border-t border-gray-200 flex justify-end">
-              <button
-                onClick={() => setBienSeleccionado(null)}
-                className="px-4 py-2 bg-blue-800 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer"
-              >
-                Cerrar ficha
-              </button>
-            </div>
-          </div>
-        </div>
+        <ModalDetalle
+          bien={bienSeleccionado}
+          onCerrar={() => setBienSeleccionado(null)}
+          onActualizado={(actualizado) => {
+            setBienes((prev) =>
+              prev.map((b) => (b.id === actualizado.id ? actualizado : b))
+            );
+            setBienSeleccionado(actualizado);
+          }}
+        />
       )}
     </div>
   );
