@@ -115,7 +115,7 @@ export default function ConsultaInventarioUMSA() {
               {/* Logo TVU */}
               <div className="shrink-0 bg-white rounded-xl border border-slate-100 p-1.5 shadow-2xs">
                 <img
-                  src="/logo-tvu.png"
+                  src="/LOGOTIPO%20-%20TVU.png"
                   alt="Logo TVU - Educando con ciencia"
                   className="h-11 sm:h-12 w-auto object-contain"
                 />

@@ -11,7 +11,7 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#0B3B8C",
     icons: [
       {
-        src: "/logo-tvu-circulo.jpg",
+        src: "/channels4_profile.jpg",
         sizes: "512x512",
         type: "image/jpeg",
       },
