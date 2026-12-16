@@ -11,4 +11,5 @@ export interface Bien {
   placa_ant: string | null;
   obs_notas: string | null;
   foto_url: string | null;
+  de_baja: boolean;
 }

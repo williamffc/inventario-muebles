@@ -31,7 +31,11 @@ export default function ConsultaInventarioUMSA() {
     return bienes.filter((b) => {
       const desc = (b.descripcion || "").toUpperCase();
 
-      if (categoria === "MUEBLES") {
+      if (categoria === "ACTIVOS") {
+        if (b.de_baja) return false;
+      } else if (categoria === "BAJA") {
+        if (!b.de_baja) return false;
+      } else if (categoria === "MUEBLES") {
         const esMueble =
           desc.includes("MUEBLE") ||
           desc.includes("SILLA") ||
@@ -77,13 +81,21 @@ export default function ConsultaInventarioUMSA() {
         (b.codigo_ant || "").toLowerCase().includes(q) ||
         (b.ambiente || "").toLowerCase().includes(q) ||
         (b.descripcion || "").toLowerCase().includes(q) ||
-        (b.obs_notas || "").toLowerCase().includes(q)
+        (b.obs_notas || "").toLowerCase().includes(q) ||
+        (b.de_baja && "baja".includes(q))
       );
     });
   }, [bienes, busqueda, categoria]);
 
-  const totalConFoto = useMemo(
-    () => bienes.filter((b) => Boolean(b.foto_url)).length,
+  const totalDeBaja = useMemo(
+    () => bienes.filter((b) => Boolean(b.de_baja)).length,
+    [bienes]
+  );
+
+  const totalActivos = bienes.length - totalDeBaja;
+
+  const totalConFotoActivos = useMemo(
+    () => bienes.filter((b) => !b.de_baja && Boolean(b.foto_url)).length,
     [bienes]
   );
 
@@ -104,9 +116,9 @@ export default function ConsultaInventarioUMSA() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-200">
-                Mostrando {bienesFiltrados.length} de {bienes.length} bienes
+                {totalActivos} activos • {totalDeBaja} de baja
               </span>
               <button
                 onClick={() => window.print()}
@@ -122,7 +134,7 @@ export default function ConsultaInventarioUMSA() {
               type="text"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar por N° de placa, descripción, marca, ambiente o encargado..."
+              placeholder="Buscar por N° de placa, descripción, marca, ambiente o escribir 'baja'..."
               className="w-full pl-9 pr-9 py-2.5 text-sm bg-gray-50 border border-gray-300 rounded-lg text-gray-900 placeholder-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
             />
             <svg
@@ -150,18 +162,22 @@ export default function ConsultaInventarioUMSA() {
 
           <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1">
             {[
-              { id: "TODOS", label: "Todos" },
+              { id: "TODOS", label: `Todos (${bienes.length})` },
+              { id: "ACTIVOS", label: `Activos (${totalActivos})` },
+              { id: "BAJA", label: `De Baja (${totalDeBaja})` },
               { id: "MUEBLES", label: "Muebles y Sillas" },
               { id: "COMPUTACION", label: "Computación" },
               { id: "AUDIOVISUAL", label: "Cámaras y Audio/Video" },
-              { id: "CONFOTO", label: `Con Foto (${totalConFoto})` },
+              { id: "CONFOTO", label: `Con Foto (${totalConFotoActivos}/${totalActivos})` },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setCategoria(tab.id)}
                 className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition cursor-pointer ${
                   categoria === tab.id
-                    ? "bg-blue-800 text-white"
+                    ? tab.id === "BAJA"
+                      ? "bg-red-700 text-white"
+                      : "bg-blue-800 text-white"
                     : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                 }`}
               >
@@ -188,9 +204,9 @@ export default function ConsultaInventarioUMSA() {
                 <thead>
                   <tr className="bg-gray-50 border-b border-gray-200 text-[11px] font-semibold text-gray-600 uppercase">
                     <th className="py-3 px-3 w-12 text-center">N°</th>
-                    <th className="py-3 px-3 w-24">Placa</th>
+                    <th className="py-3 px-3 w-28">Placa</th>
                     <th className="py-3 px-3">Descripción del Bien</th>
-                    <th className="py-3 px-3 w-40 hidden sm:table-cell">Ambiente / Notas</th>
+                    <th className="py-3 px-3 w-44 hidden sm:table-cell">Ambiente / Estado</th>
                     <th className="py-3 px-3 w-24 text-center">Detalle / Foto</th>
                   </tr>
                 </thead>
@@ -199,16 +215,30 @@ export default function ConsultaInventarioUMSA() {
                     <tr
                       key={item.id}
                       onClick={() => setBienSeleccionado(item)}
-                      className="hover:bg-blue-50/50 transition-colors cursor-pointer"
+                      className={`transition-colors cursor-pointer ${
+                        item.de_baja
+                          ? "bg-red-50/40 hover:bg-red-50/80"
+                          : "hover:bg-blue-50/50"
+                      }`}
                     >
                       <td className="py-3 px-3 text-center text-gray-500 font-medium">
                         {item.nro_item}
                       </td>
-                      <td className="py-3 px-3 font-mono font-semibold text-blue-900 whitespace-nowrap">
-                        {item.placa}
+                      <td className="py-3 px-3 font-mono font-semibold whitespace-nowrap">
+                        <span className={item.de_baja ? "text-red-800" : "text-blue-900"}>
+                          {item.placa}
+                        </span>
+                        {item.de_baja && (
+                          <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-sans font-semibold bg-red-100 text-red-700 border border-red-200">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                            De baja
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-gray-800">
-                        <p className="line-clamp-2">{item.descripcion}</p>
+                        <p className={`line-clamp-2 ${item.de_baja ? "text-gray-600" : ""}`}>
+                          {item.descripcion}
+                        </p>
                         {item.obs_notas && (
                           <span className="inline-block sm:hidden mt-1 text-[11px] text-gray-500">
                             Nota: {item.obs_notas}
@@ -217,8 +247,15 @@ export default function ConsultaInventarioUMSA() {
                       </td>
                       <td className="py-3 px-3 text-xs text-gray-600 hidden sm:table-cell">
                         <p className="font-medium text-gray-700">{item.ambiente}</p>
-                        {item.obs_notas && (
-                          <p className="text-gray-500 mt-0.5">{item.obs_notas}</p>
+                        {item.de_baja ? (
+                          <p className="text-red-700 font-semibold mt-0.5 flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-600 inline-block" />
+                            Dado de baja
+                          </p>
+                        ) : (
+                          item.obs_notas && (
+                            <p className="text-gray-500 mt-0.5">{item.obs_notas}</p>
+                          )
                         )}
                       </td>
                       <td className="py-3 px-3 text-center">
