@@ -9,7 +9,6 @@ interface ModalDetalleProps {
   onCerrar: () => void;
   onActualizado: (bienActualizado: Bien) => void;
 }
-
 export default function ModalDetalle({
   bien,
   onCerrar,

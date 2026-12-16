@@ -18,16 +18,33 @@ export default function ConsultaInventarioUMSA() {
   const [categoria, setCategoria] = useState("TODOS");
   const [bienSeleccionado, setBienSeleccionado] = useState<Bien | null>(null);
 
-  // Sesión consultada desde la tabla `usuarios` en Supabase
+  // Sesión obligatoria al entrar (valida contra tabla `usuarios` en Supabase)
   const [usuarioActivo, setUsuarioActivo] = useState<UsuarioAdmin | null>(null);
-  const [mostrarLogin, setMostrarLogin] = useState(false);
+  const [verificandoSesion, setVerificandoSesion] = useState(true);
   const [usuarioInput, setUsuarioInput] = useState("");
   const [passwordInput, setPasswordInput] = useState("");
   const [errorLogin, setErrorLogin] = useState("");
   const [validandoLogin, setValidandoLogin] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const guardado = window.localStorage.getItem("tvu_usuario_activo");
+      if (guardado) {
+        try {
+          setUsuarioActivo(JSON.parse(guardado));
+        } catch {
+          window.localStorage.removeItem("tvu_usuario_activo");
+        }
+      }
+    }
+    setVerificandoSesion(false);
+  }, []);
+
+  useEffect(() => {
+    if (!usuarioActivo) return;
+
     async function cargarBienes() {
+      setCargando(true);
       const { data, error } = await supabase
         .from("bienes_inventario")
         .select("*")
@@ -39,18 +56,7 @@ export default function ConsultaInventarioUMSA() {
       setCargando(false);
     }
     cargarBienes();
-
-    if (typeof window !== "undefined") {
-      const guardado = window.localStorage.getItem("tvu_usuario_activo");
-      if (guardado) {
-        try {
-          setUsuarioActivo(JSON.parse(guardado));
-        } catch {
-          window.localStorage.removeItem("tvu_usuario_activo");
-        }
-      }
-    }
-  }, []);
+  }, [usuarioActivo]);
 
   const iniciarSesion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,10 +73,9 @@ export default function ConsultaInventarioUMSA() {
         .maybeSingle();
 
       if (error || !data) {
-        setErrorLogin("Usuario o contraseña incorrectos.");
+        setErrorLogin("Usuario o contraseña incorrectos (verifica la tabla usuarios en Supabase).");
       } else {
         setUsuarioActivo(data);
-        setMostrarLogin(false);
         setUsuarioInput("");
         setPasswordInput("");
         if (typeof window !== "undefined") {
@@ -78,14 +83,18 @@ export default function ConsultaInventarioUMSA() {
         }
       }
     } catch {
-      setErrorLogin("No se pudo conectar con la tabla de usuarios.");
+      setErrorLogin("Error al consultar la tabla usuarios.");
     } finally {
       setValidandoLogin(false);
     }
   };
 
   const cerrarSesion = () => {
+    setBienSeleccionado(null);
     setUsuarioActivo(null);
+    setUsuarioInput("");
+    setPasswordInput("");
+    setErrorLogin("");
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("tvu_usuario_activo");
     }
@@ -166,9 +175,103 @@ export default function ConsultaInventarioUMSA() {
   const porcentajeFotos =
     totalActivos > 0 ? Math.round((totalConFotoActivos / totalActivos) * 100) : 0;
 
+  if (verificandoSesion) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-500">
+        Cargando acceso...
+      </div>
+    );
+  }
+
+  // PANTALLA DE LOGIN OBLIGATORIA AL ENTRAR
+  if (!usuarioActivo) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex flex-col justify-between font-sans">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#0B3B8C] via-[#1D4ED8] to-[#D31E32]" />
+
+        <div className="flex-1 flex items-center justify-center p-4">
+          <form
+            onSubmit={iniciarSesion}
+            className="bg-white rounded-2xl max-w-sm w-full shadow-lg border border-slate-200 overflow-hidden"
+          >
+            <div className="p-6 space-y-5">
+              <div className="flex flex-col items-center text-center space-y-2">
+                <img
+                  src="/LOGOTIPO%20-%20TVU.png"
+                  alt="Logo TVU - Educando con ciencia"
+                  className="h-14 w-auto object-contain"
+                />
+                <div>
+                  <p className="text-[11px] font-bold tracking-wider text-[#0B3B8C] uppercase">
+                    Televisión Universitaria • UMSA
+                  </p>
+                  <h1 className="text-lg font-bold text-slate-900">
+                    Inventario y Tenencia de Bienes
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Inicia sesión con tu cuenta registrada
+                  </p>
+                </div>
+              </div>
+
+              {errorLogin && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-[#D31E32] font-medium">
+                  {errorLogin}
+                </div>
+              )}
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Usuario
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={usuarioInput}
+                    onChange={(e) => setUsuarioInput(e.target.value)}
+                    placeholder="admin"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B3B8C]"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">
+                    Contraseña
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B3B8C]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={validandoLogin}
+                className="w-full py-2.5 text-xs font-bold text-white bg-[#0B3B8C] hover:bg-blue-800 disabled:opacity-50 rounded-xl transition cursor-pointer shadow-xs"
+              >
+                {validandoLogin ? "Verificando..." : "Ingresar al Sistema"}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <footer className="py-3 text-center text-[11px] text-slate-400">
+          Responsable: Pablo Mayorga Miguel • Edificio HOY (Piso 1)
+        </footer>
+      </div>
+    );
+  }
+
+  // PÁGINA PRINCIPAL DEL INVENTARIO (SOLO VISIBLE TRAS INICIAR SESIÓN)
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans pb-12">
-      {/* Franja superior institucional TVU */}
       <div className="h-1.5 w-full bg-gradient-to-r from-[#0B3B8C] via-[#1D4ED8] to-[#D31E32]" />
 
       <header className="bg-white border-b border-slate-200 shadow-xs sticky top-0 z-30">
@@ -197,7 +300,6 @@ export default function ConsultaInventarioUMSA() {
               </div>
             </div>
 
-            {/* Indicadores, Imprimir y Login / Salir */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
                 <span className="font-semibold text-[#0B3B8C]">
@@ -216,30 +318,19 @@ export default function ConsultaInventarioUMSA() {
                 🖨️ Imprimir
               </button>
 
-              {usuarioActivo ? (
-                <button
-                  onClick={cerrarSesion}
-                  title={`Sesión iniciada como ${usuarioActivo.nombre}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 transition cursor-pointer"
-                >
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Salir ({usuarioActivo.usuario})
-                </button>
-              ) : (
-                <button
-                  onClick={() => {
-                    setErrorLogin("");
-                    setMostrarLogin(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-blue-800 rounded-xl transition cursor-pointer shadow-2xs"
-                >
-                  🔐 Iniciar sesión
-                </button>
-              )}
+              <button
+                onClick={cerrarSesion}
+                title={`Cerrar sesión (${usuarioActivo.nombre})`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#D31E32] hover:bg-red-700 rounded-xl transition cursor-pointer shadow-2xs"
+              >
+                <span>Salir</span>
+                <span className="text-[11px] font-normal opacity-90">
+                  ({usuarioActivo.usuario})
+                </span>
+              </button>
             </div>
           </div>
 
-          {/* Barra de avance fotográfico */}
           {!cargando && totalActivos > 0 && (
             <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-3">
               <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
@@ -257,7 +348,6 @@ export default function ConsultaInventarioUMSA() {
             </div>
           )}
 
-          {/* Buscador */}
           <div className="mt-3 relative">
             <input
               type="text"
@@ -289,7 +379,6 @@ export default function ConsultaInventarioUMSA() {
             )}
           </div>
 
-          {/* Pestañas de filtro */}
           <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1">
             {[
               { id: "TODOS", label: `Todos (${bienes.length})` },
@@ -322,7 +411,6 @@ export default function ConsultaInventarioUMSA() {
         </div>
       </header>
 
-      {/* Tabla principal */}
       <main className="max-w-5xl mx-auto px-3 sm:px-4 mt-5">
         <div className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden">
           {cargando ? (
@@ -426,15 +514,9 @@ export default function ConsultaInventarioUMSA() {
         </div>
       </main>
 
-      {/* Modal de Ficha / Edición */}
       {bienSeleccionado && (
         <ModalDetalle
           bien={bienSeleccionado}
-          esAdmin={Boolean(usuarioActivo)}
-          onSolicitarLogin={() => {
-            setErrorLogin("");
-            setMostrarLogin(true);
-          }}
           onCerrar={() => setBienSeleccionado(null)}
           onActualizado={(actualizado) => {
             setBienes((prev) =>
@@ -443,94 +525,6 @@ export default function ConsultaInventarioUMSA() {
             setBienSeleccionado(actualizado);
           }}
         />
-      )}
-
-      {/* Modal de Inicio de Sesión */}
-      {mostrarLogin && (
-        <div
-          onClick={() => setMostrarLogin(false)}
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={iniciarSesion}
-            className="bg-white rounded-2xl max-w-sm w-full shadow-xl border border-slate-200 overflow-hidden"
-          >
-            <div className="h-1.5 w-full bg-gradient-to-r from-[#0B3B8C] to-[#D31E32]" />
-            <div className="p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Iniciar Sesión
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Ingresa usuario y contraseña para editar o subir fotos
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMostrarLogin(false)}
-                  className="w-7 h-7 rounded-full bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {errorLogin && (
-                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-[#D31E32] font-medium">
-                  {errorLogin}
-                </div>
-              )}
-
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Usuario
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={usuarioInput}
-                    onChange={(e) => setUsuarioInput(e.target.value)}
-                    placeholder="admin"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B3B8C]"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Contraseña
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0B3B8C]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setMostrarLogin(false)}
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={validandoLogin}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0B3B8C] hover:bg-blue-800 disabled:opacity-50 rounded-xl cursor-pointer"
-                >
-                  {validandoLogin ? "Verificando..." : "Ingresar"}
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
       )}
     </div>
   );
